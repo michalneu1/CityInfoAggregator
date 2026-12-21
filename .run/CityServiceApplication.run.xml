@@ -1,0 +1,10 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="CityServiceApplication" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="com.cityinfoaggregator.cityservice.CityServiceApplication" />
+    <module name="city-service" />
+    <option name="VM_PARAMETERS" value="-Djavax.net.ssl.trustStoreType=Windows-ROOT" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

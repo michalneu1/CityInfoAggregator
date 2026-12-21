@@ -1,0 +1,95 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- url: http://localhost:8083
+  description: Generated server url
+paths:
+  /internal/info:
+    get:
+      tags:
+      - info-controller
+      operationId: getInfo
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+      - name: country
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: "[A-Za-z]{2}"
+      - name: lang
+        in: query
+        required: false
+        schema:
+          type: string
+          default: pl
+          pattern: "[a-z]{2,3}"
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          format: int32
+          default: 3
+          maximum: 10
+          minimum: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/InfoResponseDto"
+components:
+  schemas:
+    FxDto:
+      type: object
+      properties:
+        localCurrency:
+          type: string
+        rates:
+          type: object
+          additionalProperties:
+            type: number
+            format: double
+        source:
+          type: string
+    InfoDto:
+      type: object
+      properties:
+        title:
+          type: string
+        snippet:
+          type: string
+        url:
+          type: string
+        imageUrl:
+          type: string
+        source:
+          type: string
+    InfoResponseDto:
+      type: object
+      properties:
+        info:
+          type: array
+          items:
+            $ref: "#/components/schemas/InfoDto"
+        fx:
+          $ref: "#/components/schemas/FxDto"

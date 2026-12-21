@@ -1,0 +1,44 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- url: http://localhost:8081
+  description: Generated server url
+paths:
+  /internal/city:
+    get:
+      tags:
+      - city-service-controller
+      operationId: getCityInfo
+      parameters:
+      - name: query
+        in: query
+        required: true
+        schema:
+          type: string
+          minLength: 1
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/CityServiceDto"
+components:
+  schemas:
+    CityServiceDto:
+      type: object
+      properties:
+        name:
+          type: string
+        country:
+          type: string
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
+        source:
+          type: string

@@ -1,0 +1,72 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- url: http://localhost:8084
+  description: Generated server url
+paths:
+  /internal/weather:
+    get:
+      tags:
+      - weather-controller
+      operationId: getWeather
+      parameters:
+      - name: lat
+        in: query
+        required: true
+        schema:
+          type: number
+          format: double
+          maximum: 90
+          minimum: -90
+      - name: lon
+        in: query
+        required: true
+        schema:
+          type: number
+          format: double
+          maximum: 180
+          minimum: -180
+      - name: units
+        in: query
+        required: false
+        schema:
+          type: string
+          default: metric
+          pattern: metric|imperial
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/WeatherDto"
+components:
+  schemas:
+    ForecastHourDto:
+      type: object
+      properties:
+        t:
+          type: string
+          format: date-time
+        temp:
+          type: number
+          format: double
+    WeatherDto:
+      type: object
+      properties:
+        temp:
+          type: number
+          format: double
+        feelsLike:
+          type: number
+          format: double
+        condition:
+          type: string
+        forecastHours:
+          type: array
+          items:
+            $ref: "#/components/schemas/ForecastHourDto"
+        source:
+          type: string
