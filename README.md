@@ -19,19 +19,24 @@ Gateway najpierw pyta city-service o współrzędne, potem równolegle weather-s
 
 ## Uruchomienie
 
-Wymagany Docker.
+Wymagany Docker. Klucze API nie są potrzebne.
 
 ```bash
 docker compose up --build
 ```
 
-Publicznie wystawiony jest tylko gateway (`http://localhost:8080`) oraz Kibana (`http://localhost:5601`).
+Na zewnątrz dostępne są tylko gateway (`http://localhost:8080`) i Kibana (`http://localhost:5601`). Porty pozostałych serwisów są widoczne tylko wewnątrz sieci Dockera.
 
-Testy:
+### Testy
+
+Wymagane JDK 25.
 
 ```bash
-./mvnw test
+./mvnw test                    # wszystkie serwisy
+./mvnw test -pl city-service   # jeden serwis
 ```
+
+W PowerShellu zamiast `./mvnw` użyj `.\mvnw.cmd`.
 
 ## Zewnętrzne API
 
@@ -40,11 +45,12 @@ Testy:
 | API | Serwis | Do czego | Uwagi |
 |---|---|---|---|
 | [Nominatim](https://nominatim.org/release-docs/latest/api/Search/) | city-service | geokodowanie nazwy miasta | limit 1 req/s, wymagany nagłówek `User-Agent`, wyniki cache'owane 24h |
+| [Photon](https://photon.komoot.io) | city-service | wyszukiwanie rozmyte, gdy Nominatim nic nie znajdzie | wynik przyjmowany tylko przy podobieństwie nazwy ≥ 0,93 (Jaro-Winkler po transliteracji) |
 | [Open-Meteo](https://open-meteo.com/en/docs) | weather-service | pogoda bieżąca i prognoza godzinowa | |
-| [Wikipedia GeoSearch](https://www.mediawiki.org/wiki/API:Geosearch) | info-service | artykuły w promieniu 10 km | język z parametru `lang` |
-| [Frankfurter](https://frankfurter.dev) | info-service | kursy lokalnej waluty do PLN, EUR, USD | |
+| [Wikipedia GeoSearch](https://www.mediawiki.org/wiki/API:Geosearch) | info-service | do 3 najbliższych artykułów w promieniu 10 km | język z parametru `lang` |
+| [Frankfurter](https://frankfurter.dev) | info-service | kursy lokalnej waluty do PLN, EUR, USD | gdy waluta nie jest obsługiwana, odpowiedź nie ma pola `fx` |
 
-Każde wywołanie zewnętrzne ma retry z backoffem (3 próby) dla odpowiedzi 429 i 5xx.
+Każde wywołanie zewnętrzne ma retry z backoffem (łącznie do 3 prób) dla odpowiedzi 429 i 5xx, timeoutów i błędów połączenia.
 
 ## Przykładowe zapytania
 
@@ -54,7 +60,7 @@ Każde wywołanie zewnętrzne ma retry z backoffem (3 próby) dla odpowiedzi 429
 curl "http://localhost:8080/api/cities/Krakow?lang=pl&units=metric"
 ```
 
-`200 OK`
+`200 OK` (wartości przykładowe, listy skrócone)
 
 ```json
 {
@@ -89,9 +95,20 @@ Gdy weather-service albo info-service nie odpowiada, gateway zwraca to, co ma.
 ```bash
 docker compose stop weather-service
 curl -i "http://localhost:8080/api/cities/Krakow"
+docker compose start weather-service
 ```
 
 `206 Partial Content` — brak pola `weather`, `meta.degraded = true`, a `meta.sources` nie zawiera `Open-Meteo`.
+
+Brak samych kursów (`fx`) nie oznacza degradacji: status pozostaje `200`.
+
+### Literówki i transliteracja
+
+```bash
+curl "http://localhost:8080/api/cities/Krakkow"
+```
+
+`200 OK` — `city.name = "Kraków"`, a `meta.sources` zawiera `Photon` zamiast `Nominatim`.
 
 ### Błędy
 
@@ -107,14 +124,14 @@ Błędy są zwracane w formacie `application/problem+json`.
 
 | Parametr | Domyślnie | Dozwolone |
 |---|---|---|
-| `lang` | `pl` | kod języka, 2–3 małe litery |
-| `units` | `metric` | `metric`, `imperial` |
+| `lang` | `pl` | kod języka, 2–3 małe litery; wybiera wersję językową Wikipedii |
+| `units` | `metric` | `metric`, `imperial`; dotyczy pogody |
 
 ## Niezawodność
 
-- Circuit breaker (Resilience4j) w gatewayu, osobny dla każdego serwisu wewnętrznego: otwiera się przy 50% błędów z ostatnich 10 wywołań, po 10 s przepuszcza 2 wywołania próbne.
+- Circuit breaker (Resilience4j) w gatewayu, osobny dla każdego serwisu wewnętrznego: otwiera się przy co najmniej 50% błędów z ostatnich 10 wywołań (ocena od 5 wywołań), po 10 s przepuszcza 2 wywołania próbne. Odpowiedzi 404 i 400 nie są liczone.
 - Fallback: brak pogody lub informacji daje odpowiedź częściową `206`; brak city-service daje `503`.
-- Limit czasu wywołania: 12 s.
+- Limity czasu: 12 s na całe wywołanie w circuit breakerze; gateway → serwisy: 2 s na połączenie i 10 s na odpowiedź; serwisy → zewnętrzne API: 2 s i 5 s.
 
 ## Obserwowalność
 
@@ -136,4 +153,4 @@ Przydatne filtry: `traceId: "<id>"` pokazuje jedno żądanie we wszystkich serwi
 
 Pliki: `gateway-service/openapi.yaml`, `city-service/openapi.yaml`, `weather-service/openapi.yaml`, `info-service/openapi.yaml`.
 
-Na żywo: `/swagger-ui.html` oraz `/v3/api-docs` na porcie danego serwisu.
+Na żywo w gatewayu: `http://localhost:8080/swagger-ui.html` oraz `http://localhost:8080/v3/api-docs`. Pozostałe serwisy mają te same ścieżki na swoich portach, ale w compose nie są one wystawione na zewnątrz.

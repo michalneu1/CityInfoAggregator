@@ -15,13 +15,13 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
 
     @ExceptionHandler(RetryableException.class)
     public ProblemDetail handleUnavailable(RetryableException e) {
-        log.error("Nominatim unavailable after retries: {}", e.getMessage());
+        log.error("Geocoder unavailable after retries: {}", e.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Geocoding service unavailable");
     }
 
     @ExceptionHandler(FeignException.class)
     public ProblemDetail handleBadGateway(FeignException e) {
-        log.error("Nominatim call failed, status={}: {}", e.status(), e.getMessage());
+        log.error("Geocoder call failed, status={}: {}", e.status(), e.getMessage());
         return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_GATEWAY, "Geocoding service returned an error");
     }
 

@@ -31,6 +31,7 @@ rectangle "docker compose" {
 
 rectangle "Zewnętrzne API" {
   cloud "Nominatim" as nominatim
+  cloud "Photon" as photon
   cloud "Open-Meteo" as meteo
   cloud "Wikipedia" as wikipedia
   cloud "Frankfurter" as frankfurter
@@ -42,6 +43,7 @@ gateway --> weather : 2. /internal/weather
 gateway --> info : 2. /internal/info
 
 city --> nominatim
+city --> photon : literówki
 weather --> meteo
 info --> wikipedia
 info --> frankfurter

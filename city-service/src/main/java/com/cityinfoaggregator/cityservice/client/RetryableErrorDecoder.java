@@ -15,11 +15,11 @@ public class RetryableErrorDecoder implements ErrorDecoder {
         Exception exception = defaultDecoder.decode(methodKey, response);
         int status = response.status();
         if (status == 429 || status >= 500) {
-            log.warn("Nominatim returned {}, request will be retried ({})", status, methodKey);
+            log.warn("Geocoder returned {}, request will be retried ({})", status, methodKey);
             return new RetryableException(status, exception.getMessage(),
                     response.request().httpMethod(), exception, (Long) null, response.request());
         }
-        log.error("Nominatim returned {}, not retrying ({})", status, methodKey);
+        log.error("Geocoder returned {}, not retrying ({})", status, methodKey);
         return exception;
     }
 }

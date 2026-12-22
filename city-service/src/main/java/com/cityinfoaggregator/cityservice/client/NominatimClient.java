@@ -10,6 +10,6 @@ import java.util.List;
 @FeignClient(value="nominatim", configuration=NominatimFeignConfig.class)
 public interface NominatimClient {
 
-    @GetMapping("/search?format=json&limit=1&addressdetails=1")
+    @GetMapping("/search?format=json&limit=1&addressdetails=1&featureType=settlement")
     List<NominatimResponse> search(@RequestParam("q") String query);
 }

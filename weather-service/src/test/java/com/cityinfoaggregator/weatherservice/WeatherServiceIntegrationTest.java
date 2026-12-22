@@ -1,59 +1,80 @@
 package com.cityinfoaggregator.weatherservice;
 
-import com.cityinfoaggregator.weatherservice.dto.ForecastHourDto;
-import com.cityinfoaggregator.weatherservice.dto.WeatherDto;
-import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.github.tomakehurst.wiremock.client.WireMock;
+import com.github.tomakehurst.wiremock.stubbing.Scenario;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.RegisterExtension;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.client.RestClient;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.wiremock.spring.ConfigureWireMock;
+import org.wiremock.spring.EnableWireMock;
 
-import java.time.Instant;
-import java.util.List;
-
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
-import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
-import static org.assertj.core.api.Assertions.assertThat;
+import static com.github.tomakehurst.wiremock.client.WireMock.verify;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest
+@AutoConfigureMockMvc
+@EnableWireMock(@ConfigureWireMock(
+        baseUrlProperties = "spring.cloud.openfeign.client.config.meteo.url"))
 class WeatherServiceIntegrationTest {
 
-    @RegisterExtension
-    static WireMockExtension wireMock = WireMockExtension.newInstance()
-            .options(wireMockConfig().dynamicPort())
-            .build();
+    private static final String WEATHER = """
+            {"current": {"temperature_2m": 18.4, "apparent_temperature": 17.9, "weather_code": 3},
+             "hourly": {"time": [1758628800, 1758632400], "temperature_2m": [19.2, 18.7]}}
+            """;
 
-    @Value("${local.server.port}")
-    private int port;
+    @Autowired
+    private MockMvc mockMvc;
 
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.cloud.openfeign.client.config.meteo.url", wireMock::baseUrl);
+    @Test
+    void getWeather_openMeteoResponds_returns200WithForecast() throws Exception {
+        stubFor(WireMock.get(urlPathEqualTo("/v1/forecast"))
+                .withQueryParam("temperature_unit", equalTo("celsius"))
+                .willReturn(okJson(WEATHER)));
+
+        mockMvc.perform(get("/internal/weather?lat=50.06&lon=19.94&units=metric"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.temp").value(18.4))
+                .andExpect(jsonPath("$.feelsLike").value(17.9))
+                .andExpect(jsonPath("$.condition").value("Cloudy"))
+                .andExpect(jsonPath("$.forecastHours.length()").value(2))
+                .andExpect(jsonPath("$.forecastHours[0].t").value("2025-09-23T12:00:00Z"))
+                .andExpect(jsonPath("$.forecastHours[0].temp").value(19.2))
+                .andExpect(jsonPath("$.forecastHours[1].temp").value(18.7))
+                .andExpect(jsonPath("$.source").value("Open-Meteo"));
     }
 
     @Test
-    void returnsCurrentWeatherWithForecast() {
-        wireMock.stubFor(get(urlPathEqualTo("/v1/forecast"))
-                .withQueryParam("temperature_unit", equalTo("celsius"))
-                .willReturn(okJson("""
-                        {"current": {"temperature_2m": 18.4, "apparent_temperature": 17.9, "weather_code": 3},
-                         "hourly": {"time": [1758628800, 1758632400], "temperature_2m": [19.2, 18.7]}}
-                        """)));
+    void getWeather_unknownUnits_returns400() throws Exception {
+        mockMvc.perform(get("/internal/weather?lat=50.06&lon=19.94&units=kelvin"))
+                .andExpect(status().isBadRequest());
+    }
 
-        WeatherDto weather = RestClient.create("http://localhost:" + port).get()
-                .uri("/internal/weather?lat=50.06&lon=19.94&units=metric")
-                .retrieve()
-                .body(WeatherDto.class);
+    @Test
+    void getWeather_openMeteoFailsTwice_retriesAndReturns200() throws Exception {
+        stubFor(WireMock.get(urlPathEqualTo("/v1/forecast"))
+                .inScenario("retry").whenScenarioStateIs(Scenario.STARTED)
+                .willReturn(aResponse().withStatus(429)).willSetStateTo("second"));
+        stubFor(WireMock.get(urlPathEqualTo("/v1/forecast"))
+                .inScenario("retry").whenScenarioStateIs("second")
+                .willReturn(aResponse().withStatus(503)).willSetStateTo("ok"));
+        stubFor(WireMock.get(urlPathEqualTo("/v1/forecast"))
+                .inScenario("retry").whenScenarioStateIs("ok")
+                .willReturn(okJson(WEATHER)));
 
-        assertThat(weather).isEqualTo(new WeatherDto(18.4, 17.9, "Cloudy",
-                List.of(new ForecastHourDto(Instant.ofEpochSecond(1758628800), 19.2),
-                        new ForecastHourDto(Instant.ofEpochSecond(1758632400), 18.7)),
-                "Open-Meteo"));
+        mockMvc.perform(get("/internal/weather?lat=50.06&lon=19.94"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.temp").value(18.4));
+
+        verify(3, getRequestedFor(urlPathEqualTo("/v1/forecast")));
     }
 }

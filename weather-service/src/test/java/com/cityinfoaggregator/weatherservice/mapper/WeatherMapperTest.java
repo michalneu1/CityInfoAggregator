@@ -16,7 +16,7 @@ class WeatherMapperTest {
     private final WeatherMapper mapper = Mappers.getMapper(WeatherMapper.class);
 
     @Test
-    void mapsMeteoResponseToWeatherDto() {
+    void toDto_fullResponse_returnsWeatherWithForecast() {
         MeteoResponse response = new MeteoResponse(
                 new MeteoResponse.Current(21.5, 20.1, 61),
                 new MeteoResponse.Hourly(List.of(1758628800L), List.of(22.0)));

@@ -35,6 +35,7 @@ public class InfoService {
     @Value("${info.wikipedia.url-template}")
     private final String wikipediaUrlTemplate;
 
+    // Collects nearby facts and exchange rates for a city
     public InfoResponseDto getInfo(double lat, double lon, String country, String lang, int limit) {
         log.info("Looking up info, lat={}, lon={}, country={}, lang={}, limit={}", lat, lon, country, lang, limit);
 
@@ -63,6 +64,7 @@ public class InfoService {
         return new InfoResponseDto(info, fx);
     }
 
+    // Gets nearby articles from Wikipedia
     private List<InfoDto> fetchInfo(double lat, double lon, String lang, int limit) {
         URI baseUrl = URI.create(wikipediaUrlTemplate.formatted(lang));
         WikipediaResponse response = wikipediaClient.getNearbyPages(baseUrl, lat + "|" + lon, limit, WIKIPEDIA_PROPERTIES);
@@ -75,6 +77,7 @@ public class InfoService {
                 .toList();
     }
 
+    // Gets exchange rates for the local currency
     private FxDto fetchFx(String currency) {
         String symbols = QUOTE_CURRENCIES.stream()
                 .filter(c -> !c.equals(currency))
@@ -82,6 +85,7 @@ public class InfoService {
         return mapper.toFxDto(frankfurterClient.getRates(currency, symbols));
     }
 
+    // Converts country to currency, e.g. PL to PLN
     private String toCurrency(String country) {
         if (country == null || country.isBlank()) {
             return null;

@@ -1,60 +1,132 @@
 package com.cityinfoaggregator.gatewayservice;
 
-import com.cityinfoaggregator.gatewayservice.dto.GatewayDto;
-import com.cityinfoaggregator.gatewayservice.dto.CityDto;
-import com.cityinfoaggregator.gatewayservice.dto.FxDto;
-import com.github.tomakehurst.wiremock.junit5.WireMockExtension;
+import com.github.tomakehurst.wiremock.client.WireMock;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.extension.RegisterExtension;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.test.context.DynamicPropertyRegistry;
-import org.springframework.test.context.DynamicPropertySource;
-import org.springframework.web.client.RestClient;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.test.web.servlet.MockMvc;
+import org.wiremock.spring.ConfigureWireMock;
+import org.wiremock.spring.EnableWireMock;
 
-import java.util.Map;
-
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
-import static com.github.tomakehurst.wiremock.client.WireMock.get;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
+import static com.github.tomakehurst.wiremock.client.WireMock.stubFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
-import static com.github.tomakehurst.wiremock.core.WireMockConfiguration.wireMockConfig;
-import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
+@SpringBootTest
+@AutoConfigureMockMvc
+@EnableWireMock(@ConfigureWireMock(baseUrlProperties = {
+        "spring.cloud.openfeign.client.config.city.url",
+        "spring.cloud.openfeign.client.config.weather.url",
+        "spring.cloud.openfeign.client.config.info.url"}))
 class GatewayIntegrationTest {
 
-    @RegisterExtension
-    static WireMockExtension wireMock = WireMockExtension.newInstance()
-            .options(wireMockConfig().dynamicPort())
-            .build();
+    @Autowired
+    private MockMvc mockMvc;
 
-    @Value("${local.server.port}")
-    private int port;
+    @Test
+    void getInfo_allServicesRespond_returns200WithFullAggregate() throws Exception {
+        stubCity();
+        stubWeather();
+        stubInfo();
 
-    @DynamicPropertySource
-    static void properties(DynamicPropertyRegistry registry) {
-        registry.add("spring.cloud.openfeign.client.config.city.url", wireMock::baseUrl);
-        registry.add("spring.cloud.openfeign.client.config.weather.url", wireMock::baseUrl);
-        registry.add("spring.cloud.openfeign.client.config.info.url", wireMock::baseUrl);
+        mockMvc.perform(get("/api/cities/Krakow"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.city.name").value("Kraków"))
+                .andExpect(jsonPath("$.city.country").value("PL"))
+                .andExpect(jsonPath("$.city.lat").value(50.06))
+                .andExpect(jsonPath("$.city.lon").value(19.94))
+                .andExpect(jsonPath("$.city.source").doesNotExist())
+                .andExpect(jsonPath("$.weather.temp").value(18.4))
+                .andExpect(jsonPath("$.weather.forecastHours.length()").value(1))
+                .andExpect(jsonPath("$.info.length()").value(1))
+                .andExpect(jsonPath("$.info[0].title").value("Rynek Główny"))
+                .andExpect(jsonPath("$.fx.localCurrency").value("PLN"))
+                .andExpect(jsonPath("$.fx.rates.EUR").value(0.23))
+                .andExpect(jsonPath("$.fx.rates.USD").value(0.25))
+                .andExpect(jsonPath("$.meta.degraded").value(false))
+                .andExpect(jsonPath("$.meta.sources",
+                        contains("Nominatim", "Open-Meteo", "Wikipedia", "Frankfurter")));
     }
 
     @Test
-    void returnsFullAggregate() {
-        wireMock.stubFor(get(urlPathEqualTo("/internal/city"))
+    void getInfo_weatherServiceFails_returns206WithoutWeather() throws Exception {
+        stubCity();
+        stubStatus("/internal/weather", 503);
+        stubInfo();
+
+        mockMvc.perform(get("/api/cities/Krakow"))
+                .andExpect(status().isPartialContent())
+                .andExpect(jsonPath("$.weather").doesNotExist())
+                .andExpect(jsonPath("$.info.length()").value(1))
+                .andExpect(jsonPath("$.meta.degraded").value(true))
+                .andExpect(jsonPath("$.meta.sources", contains("Nominatim", "Wikipedia", "Frankfurter")));
+    }
+
+    @Test
+    void getInfo_infoServiceFails_returns206WithoutInfoAndFx() throws Exception {
+        stubCity();
+        stubWeather();
+        stubStatus("/internal/info", 503);
+
+        mockMvc.perform(get("/api/cities/Krakow"))
+                .andExpect(status().isPartialContent())
+                .andExpect(jsonPath("$.weather.temp").value(18.4))
+                .andExpect(jsonPath("$.info").doesNotExist())
+                .andExpect(jsonPath("$.fx").doesNotExist())
+                .andExpect(jsonPath("$.meta.degraded").value(true))
+                .andExpect(jsonPath("$.meta.sources", contains("Nominatim", "Open-Meteo")));
+    }
+
+    @Test
+    void getInfo_cityNotFound_returns404() throws Exception {
+        stubStatus("/internal/city", 404);
+
+        mockMvc.perform(get("/api/cities/Qwertyzzz"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.detail").value("City not found: Qwertyzzz"));
+    }
+
+    @Test
+    void getInfo_cityServiceFails_returns503() throws Exception {
+        stubStatus("/internal/city", 503);
+
+        mockMvc.perform(get("/api/cities/Krakow"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(jsonPath("$.detail").value("City service unavailable"));
+    }
+
+    @Test
+    void getInfo_unknownUnits_returns400() throws Exception {
+        mockMvc.perform(get("/api/cities/Krakow").param("units", "kelvin"))
+                .andExpect(status().isBadRequest());
+    }
+
+    private void stubCity() {
+        stubFor(WireMock.get(urlPathEqualTo("/internal/city"))
                 .withQueryParam("query", equalTo("Krakow"))
                 .willReturn(okJson("""
                         {"name": "Kraków", "country": "PL", "lat": 50.06, "lon": 19.94, "source": "Nominatim"}
                         """)));
-        wireMock.stubFor(get(urlPathEqualTo("/internal/weather"))
+    }
+
+    private void stubWeather() {
+        stubFor(WireMock.get(urlPathEqualTo("/internal/weather"))
                 .withQueryParam("units", equalTo("metric"))
                 .willReturn(okJson("""
                         {"temp": 18.4, "feelsLike": 17.9, "condition": "Cloudy",
                          "forecastHours": [{"t": "2025-09-23T12:00:00Z", "temp": 19.2}], "source": "Open-Meteo"}
                         """)));
-        wireMock.stubFor(get(urlPathEqualTo("/internal/info"))
+    }
+
+    private void stubInfo() {
+        stubFor(WireMock.get(urlPathEqualTo("/internal/info"))
                 .withQueryParam("country", equalTo("PL"))
                 .withQueryParam("lang", equalTo("pl"))
                 .willReturn(okJson("""
@@ -62,21 +134,10 @@ class GatewayIntegrationTest {
                                    "url": "https://pl.wikipedia.org/wiki/Rynek", "source": "Wikipedia"}],
                          "fx": {"localCurrency": "PLN", "rates": {"EUR": 0.23, "USD": 0.25}, "source": "Frankfurter"}}
                         """)));
+    }
 
-        ResponseEntity<GatewayDto> response = RestClient.create("http://localhost:" + port).get()
-                .uri("/api/cities/Krakow")
-                .retrieve()
-                .toEntity(GatewayDto.class);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        GatewayDto body = response.getBody();
-        assertThat(body.city()).isEqualTo(new CityDto("Kraków", "PL", 50.06, 19.94, null));
-        assertThat(body.weather().temp()).isEqualTo(18.4);
-        assertThat(body.weather().forecastHours()).hasSize(1);
-        assertThat(body.info()).singleElement()
-                .satisfies(info -> assertThat(info.title()).isEqualTo("Rynek Główny"));
-        assertThat(body.fx()).isEqualTo(new FxDto("PLN", Map.of("EUR", 0.23, "USD", 0.25), "Frankfurter"));
-        assertThat(body.meta().degraded()).isFalse();
-        assertThat(body.meta().sources()).containsExactly("Nominatim", "Open-Meteo", "Wikipedia", "Frankfurter");
+    private void stubStatus(String path, int status) {
+        stubFor(WireMock.get(urlPathEqualTo(path))
+                .willReturn(aResponse().withStatus(status)));
     }
 }
