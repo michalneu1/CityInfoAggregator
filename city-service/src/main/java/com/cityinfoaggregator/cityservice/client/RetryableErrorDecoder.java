@@ -3,11 +3,14 @@ package com.cityinfoaggregator.cityservice.client;
 import feign.Response;
 import feign.RetryableException;
 import feign.codec.ErrorDecoder;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
+@RequiredArgsConstructor
 public class RetryableErrorDecoder implements ErrorDecoder {
 
+    private final String apiName;
     private final ErrorDecoder defaultDecoder = new ErrorDecoder.Default();
 
     @Override
@@ -15,11 +18,11 @@ public class RetryableErrorDecoder implements ErrorDecoder {
         Exception exception = defaultDecoder.decode(methodKey, response);
         int status = response.status();
         if (status == 429 || status >= 500) {
-            log.warn("Geocoder returned {}, request will be retried ({})", status, methodKey);
+            log.warn("{} returned {}, request will be retried ({})", apiName, status, methodKey);
             return new RetryableException(status, exception.getMessage(),
                     response.request().httpMethod(), exception, (Long) null, response.request());
         }
-        log.error("Geocoder returned {}, not retrying ({})", status, methodKey);
+        log.error("{} returned {}, not retrying ({})", apiName, status, methodKey);
         return exception;
     }
 }

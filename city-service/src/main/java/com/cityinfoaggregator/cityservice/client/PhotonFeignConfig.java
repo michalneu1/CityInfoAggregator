@@ -1,6 +1,5 @@
 package com.cityinfoaggregator.cityservice.client;
 
-import feign.RequestInterceptor;
 import feign.Retryer;
 import feign.codec.ErrorDecoder;
 import org.springframework.context.annotation.Bean;
@@ -14,11 +13,6 @@ public class PhotonFeignConfig {
 
     @Bean
     ErrorDecoder errorDecoder() {
-        return new RetryableErrorDecoder();
-    }
-
-    @Bean
-    RequestInterceptor userAgent() {
-        return t -> t.header("User-Agent", "city-info-aggregator");
+        return new RetryableErrorDecoder("Photon");
     }
 }

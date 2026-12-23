@@ -1,6 +1,5 @@
 package com.cityinfoaggregator.infoservice.client;
 
-import feign.RequestInterceptor;
 import feign.Retryer;
 import feign.codec.ErrorDecoder;
 import org.springframework.context.annotation.Bean;
@@ -15,10 +14,5 @@ public class WikipediaFeignConfig {
     @Bean
     ErrorDecoder errorDecoder() {
         return new RetryableErrorDecoder("Wikipedia");
-    }
-
-    @Bean
-    RequestInterceptor userAgent() {
-        return t -> t.header("User-Agent", "city-info-aggregator");
     }
 }
