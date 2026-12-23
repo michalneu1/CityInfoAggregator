@@ -1,0 +1,55 @@
+@startuml
+top to bottom direction
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam ArrowColor #444444
+skinparam rectangle {
+  BorderColor #888888
+  BackgroundColor #FAFAFA
+}
+skinparam component {
+  BorderColor #2B6CB0
+  BackgroundColor #EBF4FF
+}
+
+actor Klient
+
+rectangle "docker compose" {
+  component "**gateway-service** :8080\nagregacja, circuit breaker, fallback" as gateway
+
+  component "**city-service** :8081\ngeokodowanie, cache 24h" as city
+  component "**weather-service** :8084\npogoda + prognoza 24h" as weather
+  component "**info-service** :8083\nciekawostki + kursy walut" as info
+
+  rectangle "Logi (ELK)" {
+    component "Logstash :5000" as logstash #FFF8E1
+    database "Elasticsearch" as es #FFF8E1
+    component "Kibana :5601" as kibana #FFF8E1
+  }
+}
+
+rectangle "Zewnętrzne API" {
+  cloud "Nominatim" as nominatim
+  cloud "Photon" as photon
+  cloud "Open-Meteo" as meteo
+  cloud "Wikipedia" as wikipedia
+  cloud "Frankfurter" as frankfurter
+}
+
+Klient --> gateway : GET /api/cities/{city}
+gateway --> city : 1. /internal/city
+gateway --> weather : 2. /internal/weather
+gateway --> info : 2. /internal/info
+
+city --> nominatim
+city --> photon : literówki
+weather --> meteo
+info --> wikipedia
+info --> frankfurter
+
+gateway .right.> logstash : logi JSON\nz traceId
+logstash -right-> es
+es -right-> kibana
+note bottom of logstash : wszystkie 4 serwisy\nwysyłają tu logi
+@enduml

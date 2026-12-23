@@ -1,0 +1,131 @@
+openapi: 3.1.0
+info:
+  title: OpenAPI definition
+  version: v0
+servers:
+- url: http://localhost:8080
+  description: Generated server url
+paths:
+  /api/cities/{city}:
+    get:
+      tags:
+      - gateway-controller
+      operationId: getInfo
+      parameters:
+      - name: city
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 100
+          minLength: 0
+      - name: lang
+        in: query
+        required: false
+        schema:
+          type: string
+          default: pl
+          pattern: "[a-z]{2,3}"
+      - name: units
+        in: query
+        required: false
+        schema:
+          type: string
+          default: metric
+          pattern: metric|imperial
+      responses:
+        "200":
+          description: OK
+          content:
+            '*/*':
+              schema:
+                $ref: "#/components/schemas/GatewayDto"
+components:
+  schemas:
+    GatewayDto:
+      type: object
+      properties:
+        city:
+          $ref: "#/components/schemas/CityDto"
+        weather:
+          $ref: "#/components/schemas/WeatherDto"
+        info:
+          type: array
+          items:
+            $ref: "#/components/schemas/InfoDto"
+        fx:
+          $ref: "#/components/schemas/FxDto"
+        meta:
+          $ref: "#/components/schemas/MetaDto"
+    CityDto:
+      type: object
+      properties:
+        name:
+          type: string
+        country:
+          type: string
+        lat:
+          type: number
+          format: double
+        lon:
+          type: number
+          format: double
+    ForecastHourDto:
+      type: object
+      properties:
+        t:
+          type: string
+          format: date-time
+        temp:
+          type: number
+          format: double
+    FxDto:
+      type: object
+      properties:
+        localCurrency:
+          type: string
+        rates:
+          type: object
+          additionalProperties:
+            type: number
+            format: double
+        source:
+          type: string
+    InfoDto:
+      type: object
+      properties:
+        title:
+          type: string
+        snippet:
+          type: string
+        url:
+          type: string
+        imageUrl:
+          type: string
+    MetaDto:
+      type: object
+      properties:
+        requestedAt:
+          type: string
+          format: date-time
+        sources:
+          type: array
+          items:
+            type: string
+        degraded:
+          type: boolean
+    WeatherDto:
+      type: object
+      properties:
+        temp:
+          type: number
+          format: double
+        feelsLike:
+          type: number
+          format: double
+        condition:
+          type: string
+        forecastHours:
+          type: array
+          items:
+            $ref: "#/components/schemas/ForecastHourDto"
